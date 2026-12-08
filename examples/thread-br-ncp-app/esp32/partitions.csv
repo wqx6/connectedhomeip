@@ -1,0 +1,8 @@
+# Name, Type, SubType, Offset, Size, Flags
+nvs,      data, nvs,     ,  0xC000,
+otadata,  data, ota,     ,  0x2000,
+phy_init, data, phy,     ,  0x1000,
+ota_0,    app,  ota_0,   ,  2440k,
+ota_1,    app,  ota_1,   ,  2440k,
+fctry,    data, nvs,     ,  24k,
+rcp_fw,   data, spiffs,  ,  3000k,

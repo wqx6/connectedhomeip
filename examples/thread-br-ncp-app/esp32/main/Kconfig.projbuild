@@ -1,0 +1,11 @@
+menu "Thread Border Router NCP example"
+
+    config RENDEZVOUS_MODE
+        int
+        default 2
+
+    config EXAMPLE_NCP_AUTO_UPDATE
+        bool
+        default y
+
+endmenu
