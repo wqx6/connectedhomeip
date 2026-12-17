@@ -62,6 +62,11 @@ public:
     CHIP_ERROR GetDeviceTypeId(uint32_t & deviceType) override;
     static ConfigurationManagerImpl & GetDefaultInstance();
 
+    using FactoryResetCallback = void (*)();
+
+    /** Register before starting the Matter task. The callback runs on that task after local cleanup and before restart. */
+    static void SetFactoryResetCallback(FactoryResetCallback callback) { sFactoryResetCallback = callback; }
+
     // Set the country code to esp_phy layer and also store it to NVS
     // GenericConfigurationManagerImpl::GetCountryCode() API already reads from the NVS so its not implemented here
     CHIP_ERROR StoreCountryCode(const char * code, size_t codeLen) override;
@@ -100,6 +105,7 @@ private:
     // ===== Private members reserved for use by this class only.
 
     static void DoFactoryReset(intptr_t arg);
+    inline static FactoryResetCallback sFactoryResetCallback = nullptr;
 
     static uint32_t mTotalOperationalHours;
     static void TotalOperationalHoursTimerCallback(TimerHandle_t timer);

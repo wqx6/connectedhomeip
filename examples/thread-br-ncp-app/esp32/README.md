@@ -8,8 +8,8 @@ version differs.
 
 ## Build and flash
 
-Use ESP-IDF based on commit `26ab0c1cc7f` with the companion Matter NCP
-management and shared updater changes applied. Set `NCP_IDF` to its path.
+Use ESP-IDF at commit `86411af6b3f` or a compatible revision with the
+NCP Host management APIs and shared updater. Set `NCP_IDF` to its path.
 Start in the Matter checkout with the
 [Matter and ESP-IDF prerequisites](../../../docs/platforms/esp32/setup_idf_chip.md)
 installed. Connect the ESP32-S3 USB Serial/JTAG port and set `S3_PORT` to
@@ -49,17 +49,31 @@ If you build the H2 firmware elsewhere, pass
 default after setting an override, use a fresh `S3_BUILD` directory.
 
 Keep the H2 build directory with its binaries, `flash_args`, `rcp_version`, and
-`config/sdkconfig.h`.
+`config/sdkconfig.h`. Keep `CONFIG_OPENTHREAD_NCP_CLI_STREAM=y` on the H2
+for the S3 to request a fresh Thread attachment and a factory reset.
 The S3 console prints `Verified NCP slot 0` after successful verification. Use
 `matter otcli ncp status` to compare the stored and running versions.
 
 ## Commission and verify
 
-Use `chip-tool` from the same Matter revision. Use the onboarding code and
-discriminator printed in the S3 log. Generate a test Active Operational
-Dataset on a separate OpenThread CLI device with `ot dataset init new`,
-`ot dataset commit active`, and `ot dataset active -x`. Start that device
-with `ot ifconfig up` and `ot thread start` so the NCP has a partition to join.
+Use `chip-tool` from the same Matter revision and the onboarding code and
+discriminator printed in the S3 log. Set `DATASET_TLVS` to the hexadecimal
+output from one of the following procedures. Keep the output private because
+it includes the Thread network key.
+
+- To form a new network with just the board, run `matter otcli dataset init new`
+  and `matter otcli dataset tlvs` on the S3. Copy the TLVs, then run
+  `matter otcli dataset clear` to discard the working copy. Leave the Active
+  Dataset empty for `SetActiveDatasetRequest`.
+- To join an existing partition, run `ot dataset init new`,
+  `ot dataset commit active`, and `ot dataset active -x` on a separate
+  OpenThread CLI device. Start that device with `ot ifconfig up` and
+  `ot thread start`.
+
+Wait for `SetActiveDatasetRequest` to succeed before sending
+`CommissioningComplete`. The 1000 ms timed interaction window covers delivery
+of the invoke request. The response waits for Thread attachment, which takes
+several seconds when the board has to form a new partition as Leader.
 
 ```sh
 chip-tool pairing ble-wifi 1 "$WIFI_SSID" "$WIFI_PASSWORD" 20202021 3840
@@ -84,9 +98,30 @@ confirm the committed Dataset and Thread attachment recover. To exercise
 rollback, start with a fresh Matter installation, set an Active Dataset
 under a fail-safe, then let it expire or reboot before sending
 `CommissioningComplete`. Verify that the interface is disabled and the
-Active Dataset is absent.
+Active Dataset is absent. Generate a different Dataset and repeat the
+fail-safe and set commands without a factory reset. With no other Thread
+nodes, expect a successful response and `matter otcli state` to report `leader`.
 
 With the Thread CLI device on the same Dataset, use `matter otcli br
 omrprefix` to find the routable prefix. Check that the infrastructure host
 learned an IPv6 route via the S3, then ping the second Thread device's OMR
 address from the infrastructure LAN and ping back from the Thread device.
+
+## Verify factory reset
+
+After commissioning, record the Border Agent ID with `matter otcli ba id`.
+Run `matter device factoryreset` on the S3. After local storage cleanup, the
+S3 sends the OpenThread CLI command `factoryreset` to the H2. The H2 erases
+its settings and restarts. Its Spinel reset notification causes the NCP Host
+to restart the S3.
+
+Look for `Requesting NCP factory reset`, then `NCP reset` and `restarting Host`.
+If the CLI returns, Matter restarts the S3. An independent five-second timer
+restarts the S3 if the CLI blocks and no reset notification arrives. A host
+restart alone does not confirm that the H2 erased its settings.
+
+After `NCP ready`, expect `matter otcli state` to report `disabled`,
+`matter otcli rloc16` to report `fffe`, and both `matter otcli dataset active -ns`
+and `matter otcli dataset pending -ns` to report `NotFound`. Verify that the
+Border Agent ID changed. An ordinary reboot or a fail-safe rollback should
+preserve the new ID.

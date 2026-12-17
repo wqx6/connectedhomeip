@@ -15,6 +15,7 @@
 #include <platform/PlatformManager.h>
 
 #include <esp_openthread_ncp_br.h>
+#include <esp_openthread_ncp_cli.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/task.h>
@@ -30,6 +31,31 @@ constexpr int64_t kAttachTimeoutUs = 60 * 1000 * 1000;
 bool IsAttached(otDeviceRole role)
 {
     return role == OT_DEVICE_ROLE_CHILD || role == OT_DEVICE_ROLE_ROUTER || role == OT_DEVICE_ROLE_LEADER;
+}
+
+esp_err_t JoinThreadNetwork(const otOperationalDatasetTlvs & dataset)
+{
+    esp_err_t error = esp_openthread_ncp_host_join(dataset.mTlvs, dataset.mLength);
+    if (error != ESP_OK)
+    {
+        return error;
+    }
+
+    // After rollback, waiting for the old role to recover can exceed the controller's response timeout.
+    esp_openthread_ncp_state_t state;
+    if (esp_openthread_ncp_host_read_state(&state) == ESP_OK && state.role == OT_DEVICE_ROLE_DETACHED)
+    {
+        char command[]  = "ot";
+        char property[] = "state";
+        char role[]     = "detached";
+        char * argv[]   = { command, property, role };
+        error           = esp_openthread_ncp_cli_execute(3, argv, false);
+        if (error != ESP_OK)
+        {
+            ChipLogError(AppServer, "Cannot start fresh Thread attach: %s", esp_err_to_name(error));
+        }
+    }
+    return ESP_OK;
 }
 } // namespace
 
@@ -136,7 +162,7 @@ esp_err_t NcpThreadBorderRouter::Execute(const Request & request)
     switch (request.operation)
     {
     case Operation::kActivate:
-        return esp_openthread_ncp_host_join(request.dataset.mTlvs, request.dataset.mLength);
+        return JoinThreadNetwork(request.dataset);
     case Operation::kPending:
         return esp_openthread_ncp_host_set_pending_dataset(&request.dataset);
     case Operation::kResume: {

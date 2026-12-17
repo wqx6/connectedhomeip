@@ -527,6 +527,11 @@ void ConfigurationManagerImpl::DoFactoryReset(intptr_t arg)
         ChipLogError(DeviceLayer, "Clear Key-Value Storage failed");
     }
 
+    if (sFactoryResetCallback != nullptr)
+    {
+        sFactoryResetCallback();
+    }
+
     // Restart the system.
     ChipLogProgress(DeviceLayer, "System restarting");
     esp_restart();

@@ -22,6 +22,10 @@ if(NOT ncp_br_config)
     message(FATAL_ERROR "The H2 firmware at '${NCP_BUILD_DIR}' requires CONFIG_OPENTHREAD_NCP_BR=y. "
                         "Build ot_ncp with sdkconfig.defaults and sdkconfig.ci.tbr_board using a fresh SDKCONFIG. See README.md.")
 endif()
+file(STRINGS "${ncp_sdkconfig}" ncp_cli_config REGEX "^#define CONFIG_OPENTHREAD_NCP_CLI_STREAM 1$")
+if(NOT ncp_cli_config)
+    message(FATAL_ERROR "The H2 firmware at '${NCP_BUILD_DIR}' requires CONFIG_OPENTHREAD_NCP_CLI_STREAM=y for NCP factory reset.")
+endif()
 
 list(APPEND EXTRA_COMPONENT_DIRS "${CHIP_ROOT}/config/esp32/components" "${ncp_updater}")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

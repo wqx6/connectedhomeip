@@ -17,6 +17,7 @@
 #include <lib/shell/Engine.h>
 #include <lib/support/CodeUtils.h>
 #include <lib/support/StringBuilder.h>
+#include <platform/ConfigurationManager.h>
 #include <platform/ESP32/ESP32Utils.h>
 #include <setup_payload/OnboardingCodesUtil.h>
 #include <shell_extension/launch.h>
@@ -26,7 +27,11 @@
 #include <esp_mac.h>
 #include <esp_openthread_ncp_cli.h>
 #include <esp_rom_sys.h>
+#include <esp_system.h>
+#include <esp_timer.h>
 #include <esp_vfs_eventfd.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <mdns.h>
 #include <ncp_update.h>
 #include <nvs_flash.h>
@@ -57,6 +62,45 @@ void ResetNcp()
     ESP_ERROR_CHECK(gpio_set_level(kNcpReset, 1));
 }
 
+void FactoryResetNcp()
+{
+    // The H2 can reset before the CLI reports completion. Bound the wait independently of the Matter task.
+    constexpr uint64_t kResetTimeoutUs = 5 * 1000 * 1000;
+    const esp_timer_create_args_t args = {
+        .callback =
+            [](void *) {
+                ChipLogError(AppServer, "Timed out waiting for NCP factory reset");
+                esp_restart();
+            },
+        .name = "NcpReset",
+    };
+    esp_timer_handle_t timer;
+    VerifyOrReturn(esp_timer_create(&args, &timer) == ESP_OK, ChipLogError(AppServer, "Cannot create NCP reset timer"));
+    if (esp_timer_start_once(timer, kResetTimeoutUs) != ESP_OK)
+    {
+        ChipLogError(AppServer, "Cannot start NCP reset timer");
+        esp_timer_delete(timer);
+        return;
+    }
+
+    ChipLogProgress(AppServer, "Requesting NCP factory reset");
+    char command[]  = "ot";
+    char reset[]    = "factoryreset";
+    char * argv[]   = { command, reset };
+    esp_err_t error = esp_openthread_ncp_cli_execute(2, argv, false);
+    while (error == ESP_ERR_NOT_FINISHED)
+    {
+        vTaskDelay(pdMS_TO_TICKS(100));
+        error = esp_openthread_ncp_cli_execute(2, argv, false);
+    }
+    esp_timer_stop(timer);
+    esp_timer_delete(timer);
+    if (error != ESP_OK)
+    {
+        ChipLogError(AppServer, "NCP factory reset failed: %s", esp_err_to_name(error));
+    }
+}
+
 void StartNcpHost()
 {
     const esp_vfs_eventfd_config_t eventfd = { .max_fds = 1 };
@@ -79,6 +123,7 @@ void StartNcpHost()
     };
     ESP_ERROR_CHECK(esp_ncp_update(&config));
     ESP_ERROR_CHECK(esp_openthread_ncp_host_init(&config));
+    ConfigurationManagerImpl::SetFactoryResetCallback(FactoryResetNcp);
 
     uint8_t mac[6];
     ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_WIFI_STA));
